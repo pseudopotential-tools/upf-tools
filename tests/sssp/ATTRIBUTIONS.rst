@@ -46,7 +46,7 @@ Goedecker
 Pslibrary 0.3.1
    E. Küçükbenli *et al.*,
    `arXiv:1404.3015 <http://arxiv.org/abs/1404.3015>`__.
-   WEB: http://theossrv1.epfl.ch/Main/Pseudopotentials, LICENSE: GNU
+   WEB: https://dalcorso.github.io/pslibrary/, LICENSE: GNU
    General Public License (version 2 or later).
 
 Pslibrary 1.0.0
