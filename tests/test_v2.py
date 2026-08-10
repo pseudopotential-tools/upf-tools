@@ -65,7 +65,6 @@ def test_escaping_preserves_entities():
     [("&amp;", "&"), ("&lt;", "<"), ("&#38;", "&"), ("&#x26;", "&"), ("&#X26;", "&#X26;")],
     # "&#X26;" is not a character reference (XML hex references take a lowercase
     # x), so its ampersand is bare and must be escaped like any other.
-
 )
 def test_entities_within_pp_info_are_not_double_escaped(entity, character):
     """An escape already present in ``PP_INFO`` still decodes to a single character."""
