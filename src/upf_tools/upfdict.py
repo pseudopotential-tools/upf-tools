@@ -126,6 +126,15 @@ class UPFDict(OrderedDict):
         write. Reading is unaffected; v1 files can still be loaded but
         not written back out.
 
+        The result is not byte-for-byte the file that was read. Two
+        differences affect ``PP_INFO`` in particular:
+
+        * a block that contains a ``PP_INPUTFILE`` keeps only that input
+          file, the human-readable summary alongside it having been
+          discarded on read;
+        * ampersands are written escaped, so the namelist that ``ld1.x``
+          quotes verbatim comes back as ``&amp;input``.
+
         :raises NotImplementedError: if :attr:`version` is below 2.0.
         :returns: the UPF file contents as a string
         """

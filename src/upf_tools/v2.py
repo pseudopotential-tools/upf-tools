@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections import OrderedDict
 from typing import Any, Mapping
 from xml.etree import ElementTree  # noqa
@@ -23,6 +24,14 @@ _DEFAULT_COLUMNS = 4
 # read; ``chi`` is special-cased there to always become a list even when
 # there is only one entry, so it is special-cased here too.
 _ALWAYS_LIST_AS_INDEXED = {"chi"}
+
+# The human-readable section, within which generator input files are quoted verbatim.
+_PP_INFO = re.compile(r"<PP_INFO(?:\s[^>]*)?>.*?</PP_INFO\s*>", re.DOTALL)
+# Character data, inside which "&" is already literal and must be left alone.
+_CDATA = re.compile(r"<!\[CDATA\[.*?\]\]>", re.DOTALL)
+# An "&" that starts neither a named (&amp;) nor a numeric (&#38; &#x26;) reference.
+# XML 1.0 hex character references take a lowercase x only, so "&#X26;" is bare.
+_BARE_AMPERSAND = re.compile(r"&(?!(?:[A-Za-z_][\w.-]*|#[0-9]+|#x[0-9A-Fa-f]+);)")
 
 
 def block_to_dict(element: ElementTree.Element) -> OrderedDict[str, Any]:
@@ -73,9 +82,44 @@ def block_to_dict(element: ElementTree.Element) -> OrderedDict[str, Any]:
     return OrderedDict({k: result[k] for k in sorted(result)})
 
 
+def _escape_bare_ampersands(text: str) -> str:
+    """Replace every ``&`` that does not open an entity reference with ``&amp;``.
+
+    CDATA sections are left alone: an ``&`` is already literal there, and
+    escaping one would put the five characters ``&amp;`` into the text.
+
+    :param text: a fragment of XML
+    :returns: the same fragment, with bare ampersands escaped
+    """
+    escaped = []
+    end = 0
+    for cdata in _CDATA.finditer(text):
+        escaped.append(_BARE_AMPERSAND.sub("&amp;", text[end : cdata.start()]))
+        escaped.append(cdata.group())
+        end = cdata.end()
+    escaped.append(_BARE_AMPERSAND.sub("&amp;", text[end:]))
+    return "".join(escaped)
+
+
+def _escape_pp_info(filecontents: str) -> str:
+    """Escape the bare ampersands that ``PP_INFO`` blocks are liable to contain.
+
+    ``ld1.x`` quotes its own input file inside ``PP_INFO``; that input is a
+    Fortran namelist, so it opens with ``&input``, which XML reads as the start
+    of an entity reference.
+
+    Only ``PP_INFO`` is rewritten, and within it only those ampersands that no
+    XML parser would accept, so a file that already parses is returned unchanged.
+
+    :param filecontents: the contents of a UPF v2 file
+    :returns: the same contents, parseable as XML
+    """
+    return _PP_INFO.sub(lambda match: _escape_bare_ampersands(match.group()), filecontents)
+
+
 def upfv2contents_to_dict(filecontents: str):
     """Convert a string (corresponding to the contents of a UPF v2 file) into a nested dictionary."""
-    root = defused_fromstring(filecontents)
+    root = defused_fromstring(_escape_pp_info(filecontents))
     dct = block_to_dict(root)
     dct.pop("version")
     return dct
