@@ -4,6 +4,7 @@ prune scripts
 prune notebooks
 prune tests/.pytest_cache
 prune tests/sssp
+prune tests/pslib
 
 prune docs/build
 prune docs/source/api

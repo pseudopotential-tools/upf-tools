@@ -7,7 +7,7 @@ import os
 import matplotlib.pyplot as plt
 import pytest
 
-from .fixtures import upffile  # noqa: F401
+from .fixtures import pslibfile, upffile  # noqa: F401
 
 
 def patch_open(open_func, files):
