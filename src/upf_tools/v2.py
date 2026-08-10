@@ -30,7 +30,8 @@ _PP_INFO = re.compile(r"<PP_INFO(?:\s[^>]*)?>.*?</PP_INFO\s*>", re.DOTALL)
 # Character data, inside which "&" is already literal and must be left alone.
 _CDATA = re.compile(r"<!\[CDATA\[.*?\]\]>", re.DOTALL)
 # An "&" that starts neither a named (&amp;) nor a numeric (&#38; &#x26;) reference.
-_BARE_AMPERSAND = re.compile(r"&(?!(?:[A-Za-z_][\w.-]*|#[0-9]+|#[xX][0-9A-Fa-f]+);)")
+# XML 1.0 hex character references take a lowercase x only, so "&#X26;" is bare.
+_BARE_AMPERSAND = re.compile(r"&(?!(?:[A-Za-z_][\w.-]*|#[0-9]+|#x[0-9A-Fa-f]+);)")
 
 
 def block_to_dict(element: ElementTree.Element) -> OrderedDict[str, Any]:
