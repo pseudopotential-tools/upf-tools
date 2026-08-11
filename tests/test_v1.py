@@ -1,0 +1,99 @@
+"""Testing the UPF v1 reader, in particular the type line of its header."""
+
+import pytest
+
+from upf_tools import UPFDict, read_header
+
+from .fixtures import sssp
+
+#: A file whose header the fixtures hold verbatim, and which declares ``US``.
+V1_SOURCE = sssp / "Zn_pbe_v1.uspp.F.UPF"
+
+#: What each spelling of the type line says about the pseudopotential. Quantum
+#: ESPRESSO reads the same four in ``upflib/read_upf_v1.f90``.
+TYPE_LINE_FLAGS = [
+    ("US", {"is_ultrasoft": True, "is_paw": False, "is_coulomb": False}),
+    ("PAW", {"is_ultrasoft": True, "is_paw": True, "is_coulomb": False}),
+    ("NC", {"is_ultrasoft": False, "is_paw": False, "is_coulomb": False}),
+    ("1/r", {"is_ultrasoft": False, "is_paw": False, "is_coulomb": True}),
+]
+
+
+def _header_declaring(spelling: str) -> str:
+    """Build a UPF v1 file out of the fixture's header block, respelling its type line.
+
+    Every positional field is the one in the fixture, so the block's layout is a
+    real file's; only the ``US``/``PAW``/``NC``/``1/r`` token is this test's.
+
+    :param spelling: the type the header should declare
+    :returns: the contents of a UPF v1 file holding just that header
+    """
+    lines = V1_SOURCE.read_text().split("\n")
+    start = next(i for i, line in enumerate(lines) if "<PP_HEADER" in line)
+    end = next(i for i, line in enumerate(lines) if "</PP_HEADER" in line)
+    block = lines[start : end + 1]
+    assert block[3].split()[0] == "US", "the fixture's type line has moved"
+    block[3] = f"   {spelling:<20}Pseudopotential type"
+    return "\n".join(block) + "\n"
+
+
+@pytest.fixture(params=[UPFDict.from_upf, read_header], ids=["from_upf", "read_header"])
+def header_of(request):
+    """Return a way of getting at a file's header, one per entry point."""
+    reader = request.param
+
+    def read(path):
+        """Read the header of the file at *path*."""
+        header = reader(path)
+        return header["header"] if isinstance(header, UPFDict) else header
+
+    return read
+
+
+@pytest.mark.parametrize("spelling, flags", TYPE_LINE_FLAGS)
+def test_type_line_sets_the_flags(spelling, flags, header_of, tmp_path):
+    """Report ultrasoft, PAW and Coulomb from the type line, whichever it declares."""
+    path = tmp_path / "v1.upf"
+    path.write_text(_header_declaring(spelling))
+    assert {k: header_of(path)[k] for k in flags} == flags
+
+
+def test_paw_is_ultrasoft_too(header_of, tmp_path):
+    """Report a PAW dataset as ultrasoft, as both Quantum ESPRESSO and v2 headers do."""
+    path = tmp_path / "paw.upf"
+    path.write_text(_header_declaring("PAW"))
+    assert header_of(path)["is_paw"] is True
+    assert header_of(path)["is_ultrasoft"] is True
+
+
+def test_real_ultrasoft_file_keeps_its_flags(header_of):
+    """Read the flags of an unmodified v1 file."""
+    header = header_of(V1_SOURCE)
+    assert header["is_ultrasoft"] is True
+    assert header["is_paw"] is False
+    assert header["is_coulomb"] is False
+
+
+def test_respelt_header_is_otherwise_the_real_one(header_of, tmp_path):
+    """Read the same header out of the respelt block as out of the file it came from."""
+    # This keeps the respelt headers honest: every field but the type line is the
+    # fixture's, so a test that varies that line varies nothing else.
+    path = tmp_path / "respelt.upf"
+    path.write_text(_header_declaring("US"))
+    assert header_of(path) == header_of(V1_SOURCE)
+
+
+def test_v2_paw_file_agrees(header_of):
+    """Agree with the v2 header of a PAW file, which states the same three flags."""
+    header = header_of(sssp / "Al.pbe-n-kjpaw_psl.1.0.0.UPF")
+    assert header["is_ultrasoft"] is True
+    assert header["is_paw"] is True
+    assert header["is_coulomb"] is False
+
+
+def test_unrecognised_type_raises(header_of, tmp_path):
+    """Refuse a type line Quantum ESPRESSO would refuse, rather than call it norm-conserving."""
+    path = tmp_path / "unknown.upf"
+    path.write_text(_header_declaring("RRKJ"))
+    with pytest.raises(ValueError, match="RRKJ"):
+        header_of(path)

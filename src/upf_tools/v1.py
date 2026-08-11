@@ -7,6 +7,17 @@ from numpy.typing import NDArray
 
 __all__ = ["upfv1contents_to_dict"]
 
+# The pseudopotential types a v1 header may declare, and the flags each implies.
+# PAW is ultrasoft as well: Quantum ESPRESSO sets both, noting in
+# ``upflib/read_upf_v1.f90`` that treating a PAW dataset otherwise gives wrong
+# results. v2 headers carry these three flags as attributes of their own.
+PSEUDO_TYPE_FLAGS: Dict[str, Dict[str, bool]] = {
+    "US": {"is_ultrasoft": True, "is_paw": False, "is_coulomb": False},
+    "PAW": {"is_ultrasoft": True, "is_paw": True, "is_coulomb": False},
+    "NC": {"is_ultrasoft": False, "is_paw": False, "is_coulomb": False},
+    "1/r": {"is_ultrasoft": False, "is_paw": False, "is_coulomb": True},
+}
+
 
 def extract_block(tag, lines: List[str]) -> List[str]:
     """Extract an block starting <tag> and ending </tag> from lines of text."""
@@ -62,12 +73,24 @@ def sanitise_beta(dct: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def sanitise_header(dct: Dict[str, Any]) -> Dict[str, Any]:
-    """Sanitise a HEADER entry that has been read in with the default reader."""
+    """Sanitise a HEADER entry that has been read in with the default reader.
+
+    :param dct: the HEADER entry, whose ``content`` holds the header's lines
+    :raises ValueError: the type line declares something other than ``US``,
+        ``PAW``, ``NC`` or ``1/r``
+    :returns: the header entries
+    """
     lines = dct["content"]
     splitlines = [line.split() for line in lines]
+    pseudo_type = splitlines[2][0]
+    if pseudo_type not in PSEUDO_TYPE_FLAGS:
+        raise ValueError(
+            f"Unrecognised pseudopotential type {pseudo_type!r}. The type line of a UPF v1 "
+            f"header must begin with one of {', '.join(PSEUDO_TYPE_FLAGS)}."
+        )
     dct = {
         "element": splitlines[1][0],
-        "is_ultrasoft": splitlines[2][0] == "US",
+        **PSEUDO_TYPE_FLAGS[pseudo_type],
         "core_correction": splitlines[3][0] == "T",
         "functional": " ".join(splitlines[4][:-3]),
         "z_valence": float(splitlines[5][0]),
