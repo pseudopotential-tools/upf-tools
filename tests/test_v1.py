@@ -3,6 +3,7 @@
 import pytest
 
 from upf_tools import UPFDict, read_header
+from upf_tools.v1 import TYPE_LINE_WIDTH, pseudo_type_flags
 
 from .fixtures import sssp
 
@@ -18,23 +19,43 @@ TYPE_LINE_FLAGS = [
     ("1/r", {"is_ultrasoft": False, "is_paw": False, "is_coulomb": True}),
 ]
 
+EXPECTED_FLAGS = dict(TYPE_LINE_FLAGS)
+
+#: Type lines that do not simply begin with the type they declare. Quantum
+#: ESPRESSO finds the declaration anywhere in the line, so all of these are
+#: legal to it, and the second shows that ``US`` is tested before ``PAW``.
+AWKWARD_TYPE_LINES = [
+    ("Vanderbilt US pseudopotential", "US"),
+    ("PAW dataset with US augmentation", "US"),
+    ("Norm - Conserving NC pseudopotential", "NC"),
+]
+
+
+def _header_with_type_line(line: str) -> str:
+    """Build a UPF v1 file out of the fixture's header block, replacing its type line.
+
+    Every other positional field is the one in the fixture, so the block's
+    layout is a real file's; only the type line is this test's.
+
+    :param line: the type line the header should carry
+    :returns: the contents of a UPF v1 file holding just that header
+    """
+    lines = V1_SOURCE.read_text().split("\n")
+    start = next(i for i, line_ in enumerate(lines) if "<PP_HEADER" in line_)
+    end = next(i for i, line_ in enumerate(lines) if "</PP_HEADER" in line_)
+    block = lines[start : end + 1]
+    assert block[3].split()[0] == "US", "the fixture's type line has moved"
+    block[3] = line
+    return "\n".join(block) + "\n"
+
 
 def _header_declaring(spelling: str) -> str:
-    """Build a UPF v1 file out of the fixture's header block, respelling its type line.
-
-    Every positional field is the one in the fixture, so the block's layout is a
-    real file's; only the ``US``/``PAW``/``NC``/``1/r`` token is this test's.
+    """Build a UPF v1 file whose header declares *spelling* as its type.
 
     :param spelling: the type the header should declare
     :returns: the contents of a UPF v1 file holding just that header
     """
-    lines = V1_SOURCE.read_text().split("\n")
-    start = next(i for i, line in enumerate(lines) if "<PP_HEADER" in line)
-    end = next(i for i, line in enumerate(lines) if "</PP_HEADER" in line)
-    block = lines[start : end + 1]
-    assert block[3].split()[0] == "US", "the fixture's type line has moved"
-    block[3] = f"   {spelling:<20}Pseudopotential type"
-    return "\n".join(block) + "\n"
+    return _header_with_type_line(f"   {spelling:<20}Pseudopotential type")
 
 
 @pytest.fixture(params=[UPFDict.from_upf, read_header], ids=["from_upf", "read_header"])
@@ -97,3 +118,31 @@ def test_unrecognised_type_raises(header_of, tmp_path):
     path.write_text(_header_declaring("RRKJ"))
     with pytest.raises(ValueError, match="RRKJ"):
         header_of(path)
+
+
+@pytest.mark.parametrize("line, pseudo_type", AWKWARD_TYPE_LINES, ids=lambda v: v)
+def test_type_is_found_anywhere_in_the_line(line, pseudo_type, header_of, tmp_path):
+    """Find the declaration wherever it sits in the line, as Quantum ESPRESSO does."""
+    path = tmp_path / "awkward.upf"
+    path.write_text(_header_with_type_line(f"   {line}"))
+    assert header_of(path) == {**header_of(V1_SOURCE), **EXPECTED_FLAGS[pseudo_type]}
+
+
+def test_declaration_past_the_field_width_is_not_read():
+    """Ignore a declaration beyond the 80 characters Quantum ESPRESSO reads."""
+    assert pseudo_type_flags(" " * (TYPE_LINE_WIDTH - 2) + "US") == EXPECTED_FLAGS["US"]
+    with pytest.raises(ValueError):
+        pseudo_type_flags(" " * TYPE_LINE_WIDTH + "US")
+
+
+def test_declaration_is_case_sensitive():
+    """Refuse a lower-case declaration, which Quantum ESPRESSO does not match either."""
+    with pytest.raises(ValueError):
+        pseudo_type_flags("   us                  Ultrasoft pseudopotential")
+
+
+def test_flags_are_not_shared_between_calls():
+    """Hand out a fresh mapping each time, so a caller cannot corrupt the table."""
+    flags = pseudo_type_flags("   US    Ultrasoft pseudopotential")
+    flags["is_paw"] = True
+    assert pseudo_type_flags("   US    Ultrasoft pseudopotential")["is_paw"] is False

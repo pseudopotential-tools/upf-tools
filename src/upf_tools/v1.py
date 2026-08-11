@@ -7,16 +7,44 @@ from numpy.typing import NDArray
 
 __all__ = ["upfv1contents_to_dict"]
 
-# The pseudopotential types a v1 header may declare, and the flags each implies.
-# PAW is ultrasoft as well: Quantum ESPRESSO sets both, noting in
-# ``upflib/read_upf_v1.f90`` that treating a PAW dataset otherwise gives wrong
-# results. v2 headers carry these three flags as attributes of their own.
+# The pseudopotential types a v1 header may declare, in the order Quantum
+# ESPRESSO tests them, and the flags each implies. PAW is ultrasoft as well:
+# ``upflib/read_upf_v1.f90`` sets both, noting that treating a PAW dataset
+# otherwise gives wrong results. v2 headers carry the three as attributes.
 PSEUDO_TYPE_FLAGS: Dict[str, Dict[str, bool]] = {
     "US": {"is_ultrasoft": True, "is_paw": False, "is_coulomb": False},
     "PAW": {"is_ultrasoft": True, "is_paw": True, "is_coulomb": False},
     "NC": {"is_ultrasoft": False, "is_paw": False, "is_coulomb": False},
     "1/r": {"is_ultrasoft": False, "is_paw": False, "is_coulomb": True},
 }
+
+# Quantum ESPRESSO reads the type line into a 80-character field, so anything
+# beyond that column cannot declare the type.
+TYPE_LINE_WIDTH = 80
+
+
+def pseudo_type_flags(line: str) -> Dict[str, bool]:
+    """Read the ultrasoft, PAW and Coulomb flags off a header's type line.
+
+    The type is a substring of the line rather than a field of its own, and the
+    first of ``US``, ``PAW``, ``NC``, ``1/r`` to occur in it, tested in that
+    order, wins. Only the first :data:`TYPE_LINE_WIDTH` characters are read, and
+    the comparison is case-sensitive. This is what ``read_pseudo_header`` in
+    Quantum ESPRESSO's ``upflib/read_upf_v1.f90`` does, so a file it reads is
+    read the same way here, and a file it refuses is refused here.
+
+    :param line: the type line, third in a UPF v1 header
+    :raises ValueError: the line declares none of the four types
+    :returns: the flags the declared type implies
+    """
+    declaration = line[:TYPE_LINE_WIDTH].strip()
+    for pseudo_type, flags in PSEUDO_TYPE_FLAGS.items():
+        if pseudo_type in declaration:
+            return dict(flags)
+    raise ValueError(
+        f"Unrecognised pseudopotential type {declaration!r}. The type line of a UPF v1 header "
+        f"must contain one of {', '.join(PSEUDO_TYPE_FLAGS)}."
+    )
 
 
 def extract_block(tag, lines: List[str]) -> List[str]:
@@ -76,21 +104,13 @@ def sanitise_header(dct: Dict[str, Any]) -> Dict[str, Any]:
     """Sanitise a HEADER entry that has been read in with the default reader.
 
     :param dct: the HEADER entry, whose ``content`` holds the header's lines
-    :raises ValueError: the type line declares something other than ``US``,
-        ``PAW``, ``NC`` or ``1/r``
     :returns: the header entries
     """
     lines = dct["content"]
     splitlines = [line.split() for line in lines]
-    pseudo_type = splitlines[2][0]
-    if pseudo_type not in PSEUDO_TYPE_FLAGS:
-        raise ValueError(
-            f"Unrecognised pseudopotential type {pseudo_type!r}. The type line of a UPF v1 "
-            f"header must begin with one of {', '.join(PSEUDO_TYPE_FLAGS)}."
-        )
     dct = {
         "element": splitlines[1][0],
-        **PSEUDO_TYPE_FLAGS[pseudo_type],
+        **pseudo_type_flags(lines[2]),
         "core_correction": splitlines[3][0] == "T",
         "functional": " ".join(splitlines[4][:-3]),
         "z_valence": float(splitlines[5][0]),
