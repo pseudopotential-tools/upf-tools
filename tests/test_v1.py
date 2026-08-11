@@ -22,11 +22,9 @@ TYPE_LINE_FLAGS = [
 EXPECTED_FLAGS = dict(TYPE_LINE_FLAGS)
 
 #: Type lines that do not simply begin with the type they declare. Quantum
-#: ESPRESSO finds the declaration anywhere in the line, so all of these are
-#: legal to it, and the second shows that ``US`` is tested before ``PAW``.
+#: ESPRESSO finds the declaration anywhere in the line, so both are legal to it.
 AWKWARD_TYPE_LINES = [
     ("Vanderbilt US pseudopotential", "US"),
-    ("PAW dataset with US augmentation", "US"),
     ("Norm - Conserving NC pseudopotential", "NC"),
 ]
 
@@ -126,6 +124,17 @@ def test_type_is_found_anywhere_in_the_line(line, pseudo_type, header_of, tmp_pa
     path = tmp_path / "awkward.upf"
     path.write_text(_header_with_type_line(f"   {line}"))
     assert header_of(path) == {**header_of(V1_SOURCE), **EXPECTED_FLAGS[pseudo_type]}
+
+
+def test_us_is_tested_before_paw(header_of, tmp_path):
+    """Call a PAW line that also contains ``US`` ultrasoft, not PAW."""
+    # Quantum ESPRESSO tests US first and stops at the first hit, so this is its
+    # answer for such a line, and therefore ours. Reordering the table to "fix"
+    # it would quietly disagree with the code that loads the file.
+    path = tmp_path / "paw_saying_us.upf"
+    path.write_text(_header_with_type_line("   PAW dataset with US augmentation"))
+    assert header_of(path)["is_ultrasoft"] is True
+    assert header_of(path)["is_paw"] is False
 
 
 def test_declaration_past_the_field_width_is_not_read():

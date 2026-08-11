@@ -11,6 +11,11 @@ __all__ = ["upfv1contents_to_dict"]
 # ESPRESSO tests them, and the flags each implies. PAW is ultrasoft as well:
 # ``upflib/read_upf_v1.f90`` sets both, noting that treating a PAW dataset
 # otherwise gives wrong results. v2 headers carry the three as attributes.
+#
+# The order is load-bearing, because the types are matched as substrings and
+# the first hit wins: a PAW line that also contains "US" reads as ultrasoft and
+# not as PAW. Quantum ESPRESSO answers the same, so reordering these to read
+# such a line as PAW would disagree with the code that loads the file.
 PSEUDO_TYPE_FLAGS: Dict[str, Dict[str, bool]] = {
     "US": {"is_ultrasoft": True, "is_paw": False, "is_coulomb": False},
     "PAW": {"is_ultrasoft": True, "is_paw": True, "is_coulomb": False},
